@@ -1,0 +1,6 @@
+{
+  "name": "Karanoor",
+  "description": "Class 1–12 Free Online Classes, AI Search & Tests",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

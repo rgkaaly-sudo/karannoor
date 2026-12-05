@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Karanoor | Class 1–12 Free Online Classes, AI Search & Tests</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div class="scroll-progress" id="scrollProgress"></div>
+
+  <!-- Navbar -->
+  <header>
+    <div class="container navbar">
+      <div class="nav-left">
+        <a href="#" class="brand">
+          <div class="karanoor-logo" aria-label="Karanoor Logo">
+            <svg width="44" height="44" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="24" cy="24" r="22" fill="#1B2124" stroke="#5A4BDA" stroke-width="3"/>
+              <line x1="16" y1="14" x2="16" y2="34" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="17.5" y1="24" x2="29.5" y2="14.5" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="19.5" y1="22.5" x2="30.5" y2="34" stroke="#A59BFF" stroke-width="4.2" stroke-linecap="round"/>
+              <circle class="logo-star" cx="33.5" cy="13.5" r="2.3" fill="#FBBF24"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name" id="brandName">Karanoor</span>
+            <span class="brand-sub">Class 1 – 12</span>
+          </div>
+        </a>
+
+        <nav class="nav-links">
+          <a href="#classes">All Classes (1–12)</a>
+          <a href="#workspace">Free Notes</a>
+          <a href="#resources">Study Material</a>
+        </nav>
+      </div>
+
+      <div class="nav-right">
+        <div class="nav-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" id="searchInput" placeholder="Filter chapters..." oninput="renderSubjectsAndChapters()" />
+        </div>
+        <button class="btn-pw-soft" onclick="focusAISearch()">Ask AI ✨</button>
+        <button class="btn-pw" id="studentBtn" onclick="openProfileModal()">Login / Class</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section with Karanoor AI Search Bar -->
+  <section class="hero-section">
+    <div class="hero-blob one"></div>
+    <div class="hero-blob two"></div>
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-badge">
+          <span class="pulse-dot"></span>
+          Karanoor AI + Class 1–12 Study Hub
+        </div>
+        <h1 class="hero-title">Ask Anything. Learn Faster on <span>Karanoor</span></h1>
+        <p class="hero-sub">Search any Class 1–12 topic, science concept, or math problem with our instant AI Search Bar—plus free notes, videos & quizzes.</p>
+
+        <!-- AI SEARCH BAR -->
+        <div class="ai-search-wrap" id="aiSearchSection">
+          <div class="ai-border-glow">
+            <div class="ai-bar">
+              <div class="ai-sparkle">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+              </div>
+              <input type="text" id="aiQueryInput" placeholder="Ask Karanoor AI: " />
+              <button class="ai-ask-btn" onclick="askKaranoorAI()">
+                <span>Ask AI</span>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="ai-suggestions">
+            <span class="ai-sug-label">Try asking:</span>
+            <button class="ai-chip" onclick="quickAI('Relations and Functions ')">Relations and Functions </button>
+            <button class="ai-chip" onclick="quickAI('Electric field')">Electric field</button>
+            <button class="ai-chip" onclick="quickAI('Polymers')">Polymers</button>
+            <button class="ai-chip" onclick="quickAI('15% of 240')">15% of 240</button>
+            <button class="ai-chip" onclick="quickAI('Newton\'s Laws')">Newton's Laws</button>
+          </div>
+
+          <!-- AI Answer Card -->
+          <div class="ai-answer-card" id="aiAnswerCard">
+            <div class="ai-ans-head">
+              <div class="ai-ans-badge">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                Karanoor AI Tutor
+              </div>
+              <button class="close-btn" style="width:28px; height:28px; font-size:1rem;" onclick="closeAICard()">×</button>
+            </div>
+            <div id="aiAnswerBody"></div>
+          </div>
+        </div>
+
+        <div class="hero-btns">
+          <a href="#classes" class="btn-pw" style="text-decoration:none; display:inline-block;">Explore Classes 1–12</a>
+          <a href="#workspace" class="btn-pw-soft" style="text-decoration:none; display:inline-block;">Browse Free Notes</a>
+        </div>
+      </div>
+
+      <div class="hero-visual">
+        <div class="hero-card-row">
+          <div class="mini-feature">
+            <div class="mini-icon" style="background:#f1efff; color:#5a4bda;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            </div>
+            <div>
+              <strong>Smart AI Study Search</strong>
+              <span>Instant formulas, answers & math solver</span>
+            </div>
+          </div>
+          <div class="mini-feature">
+            <div class="mini-icon" style="background:#eff6ff; color:#2563eb;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            </div>
+            <div>
+              <strong>NCERT & Board Notes</strong>
+              <span>Clear chapter summaries for Class 1–12</span>
+            </div>
+          </div>
+          <div class="mini-feature">
+            <div class="mini-icon" style="background:#dcfce7; color:#16a34a;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </div>
+            <div>
+              <strong>Interactive Quizzes</strong>
+              <span>Instant feedback + confetti rewards</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Floating Stat Strip -->
+  <div class="container stats-bar-wrap reveal">
+    <div class="stats-bar">
+      <div class="stat-item">
+        <strong>Class 1 – 12</strong>
+        <span>All School Grades</span>
+      </div>
+      <div class="stat-item">
+        <strong>AI Tutor</strong>
+        <span>Instant Doubt Search</span>
+      </div>
+      <div class="stat-item">
+        <strong>Video + PDF</strong>
+        <span>Free Study Material</span>
+      </div>
+      <div class="stat-item">
+        <strong id="scoreDisplay">0 Pts</strong>
+        <span>Your Practice Score</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 1: Select Class -->
+  <section class="section" id="classes">
+    <div class="container">
+      <div class="sec-title-wrap reveal">
+        <h2>Explore Class Categories</h2>
+        <p>Select your class on Karanoor to view all subjects, free notes, video classes & quizzes</p>
+      </div>
+
+      <div class="stage-tabs reveal" id="stageTabs">
+        <button class="stage-tab active" onclick="filterStage('all', this)">All Classes (1–12)</button>
+        <button class="stage-tab" onclick="filterStage('junior', this)">Primary (Class 1–5)</button>
+        <button class="stage-tab" onclick="filterStage('middle', this)">Middle (Class 6–8)</button>
+        <button class="stage-tab" onclick="filterStage('boards', this)">Boards (Class 9–10)</button>
+        <button class="stage-tab" onclick="filterStage('senior', this)">Senior (Class 11–12)</button>
+      </div>
+
+      <div class="class-cards-grid" id="classCardsGrid"></div>
+    </div>
+  </section>
+
+  <!-- Section 2: Subjects & Chapters Workspace -->
+  <section class="section section-bg" id="workspace">
+    <div class="container">
+      <div class="workspace-header reveal">
+        <div>
+          <h2 id="workspaceTitle">Class 10 — Study Material</h2>
+          <p style="color: var(--text-body); font-size:0.92rem;">Pick a subject below to read notes, watch lectures, or take a quiz</p>
+        </div>
+        <span class="free-badge" style="font-size:0.82rem; padding:6px 12px;">100% Free Access</span>
+      </div>
+
+      <div class="subject-pills reveal" id="subjectPills"></div>
+      <div class="chapter-grid" id="chapterGrid"></div>
+    </div>
+  </section>
+
+  <!-- Section 3: Study Resources -->
+  <section class="section" id="resources">
+    <div class="container">
+      <div class="sec-title-wrap reveal">
+        <h2>Karanoor Study Resources</h2>
+        <p>Everything students need for school & board exam success</p>
+      </div>
+
+      <div class="resource-grid reveal">
+        <div class="res-card" style="background:#eef8ff;" onclick="document.getElementById('workspace').scrollIntoView()">
+          <h3>Chapter Notes & PDFs</h3>
+          <p>Easy-to-revise summaries, definitions, and NCERT key points.</p>
+          <span>Explore Notes →</span>
+        </div>
+        <div class="res-card" style="background:#fff8eb;" onclick="document.getElementById('workspace').scrollIntoView()">
+          <h3>Video Lectures</h3>
+          <p>Watch concept explanations chapter by chapter from your phone or laptop.</p>
+          <span><a href="https://youtu.be/deEFIt511KQ?si=ISWYuc2RGB0hrKAL" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Watch Classes</a> →</span>
+        </div>
+        <div class="res-card" style="background:#f3f0ff;" onclick="focusAISearch()">
+          <h3>AI Doubt Solver</h3>
+          <p>Type any topic, formula, or math problem in the AI Search Bar for instant help.</p>
+          <span>Ask Karanoor AI →</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+            <svg width="38" height="38" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="24" cy="24" r="22" fill="#1B2124" stroke="#5A4BDA" stroke-width="3"/>
+              <line x1="16" y1="14" x2="16" y2="34" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="17.5" y1="24" x2="29.5" y2="14.5" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="19.5" y1="22.5" x2="30.5" y2="34" stroke="#A59BFF" stroke-width="4.2" stroke-linecap="round"/>
+              <circle cx="33.5" cy="13.5" r="2.3" fill="#FBBF24"/>
+            </svg>
+            <strong style="font-size:1.15rem; color:#fff;" id="footerBrand">Karanoor</strong>
+          </div>
+          <p style="max-width:340px; font-size:0.86rem; color:#9ca3af;">
+            Making quality education simple, structured, and free for Class 1 to 12 students everywhere.Builder By RG
+          </p>
+        </div>
+        <div>
+          <strong style="color:#fff; display:block; margin-bottom:8px;">Quick Classes</strong>
+          <div style="display:flex; gap:14px; font-size:0.85rem; flex-wrap:wrap;">
+            <a href="#workspace" onclick="selectClass(10)" style="color:#d1d5db; text-decoration:none;">Class 10</a>
+            <a href="#workspace" onclick="selectClass(12)" style="color:#d1d5db; text-decoration:none;">Class 12</a>
+            <a href="#workspace" onclick="selectClass(9)" style="color:#d1d5db; text-decoration:none;">Class 9</a>
+            <a href="#workspace" onclick="selectClass(11)" style="color:#d1d5db; text-decoration:none;">Class 11</a>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom" id="footerCopy">
+        © 2026 Karanoor. Built for Class 1–12 Students.
+      </div>
+    </div>
+  </footer>
+
+  <!-- Modal -->
+  <div class="modal-bg" id="modalBg" onclick="closeModalOnBg(event)">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">Title</h3>
+        <button class="close-btn" onclick="closeModal()">×</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast Popup -->
+  <div class="toast" id="toastBox">+10 Pts! Great job!</div>
+
+  <script src="script.js"></script>
+</body>
+</html>

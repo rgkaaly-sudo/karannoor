@@ -1,0 +1,138 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(studentId) {
+      return isSignedIn() && request.auth.uid == studentId;
+    }
+
+    function isValidStringArray(arr, maxItems, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidStudentProfile(data, studentId) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'email',
+          'photoUrl',
+          'selectedClass',
+          'score',
+          'streak',
+          'lastStudyDate',
+          'bookmarks',
+          'completedChapters',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'email',
+          'photoUrl',
+          'selectedClass',
+          'collegeCourse',
+          'classDetail',
+          'score',
+          'streak',
+          'lastStudyDate',
+          'bookmarks',
+          'completedChapters',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == request.auth.uid
+        && data.uid == studentId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.email is string
+        && data.email.size() <= 160
+        && (request.auth.token.email == null || data.email == request.auth.token.email)
+        && data.photoUrl is string
+        && data.photoUrl.size() <= 500
+        && data.selectedClass is int
+        && data.selectedClass >= 1
+        && data.selectedClass <= 16
+        && (!('collegeCourse' in data.keys()) || (data.collegeCourse is string && data.collegeCourse.size() <= 80))
+        && (!('classDetail' in data.keys()) || (data.classDetail is string && data.classDetail.size() <= 80))
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 1000000
+        && data.streak is int
+        && data.streak >= 1
+        && data.streak <= 10000
+        && data.lastStudyDate is string
+        && data.lastStudyDate.size() <= 20
+        && isValidStringArray(data.bookmarks, 200, 180)
+        && isValidStringArray(data.completedChapters, 200, 180)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /students/{studentId} {
+      allow get: if isSignedIn() && isValidId(studentId) && isOwner(studentId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(studentId)
+        && isOwner(studentId)
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(studentId)
+        && isOwner(studentId)
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'photoUrl',
+          'selectedClass',
+          'collegeCourse',
+          'classDetail',
+          'score',
+          'streak',
+          'lastStudyDate',
+          'bookmarks',
+          'completedChapters',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(studentId) && isOwner(studentId);
+    }
+  }
+}

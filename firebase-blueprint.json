@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Authenticated student profile, class preference, points, streak, bookmarks, and completed chapters.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the student.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Gmail / Google account email address.",
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Google profile avatar URL.",
+          "maxLength": 500
+        },
+        "selectedClass": {
+          "type": "integer",
+          "description": "Selected school class (1-12) or college stream (13-16)."
+        },
+        "collegeCourse": {
+          "type": "string",
+          "description": "Custom college course or degree name filled by the student (e.g. BCA, B.Tech CSE, MBBS).",
+          "maxLength": 80
+        },
+        "classDetail": {
+          "type": "string",
+          "description": "Custom school class/stream or college year/semester/class filled by the student (e.g. Class 12 PCM, 2nd Year, Sem 3).",
+          "maxLength": 80
+        },
+        "score": {
+          "type": "integer",
+          "description": "Earned practice points."
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Consecutive study day streak."
+        },
+        "lastStudyDate": {
+          "type": "string",
+          "description": "ISO date YYYY-MM-DD of the most recent study activity.",
+          "maxLength": 20
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded list of saved chapter keys."
+        },
+        "completedChapters": {
+          "type": "array",
+          "description": "Bounded list of completed chapter keys."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "photoUrl",
+        "selectedClass",
+        "score",
+        "streak",
+        "lastStudyDate",
+        "bookmarks",
+        "completedChapters",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": {
+        "$ref": "#/entities/StudentProfile"
+      },
+      "description": "Private student study profile and progress document owned exclusively by the authenticated user."
+    }
+  }
+}
