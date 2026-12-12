@@ -3,7 +3,7 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,7 +18,6 @@ function getGeminiClient(): GoogleGenAI {
   }
   return new GoogleGenAI({
     apiKey,
-    apiVersion: "v1beta",
     httpOptions: {
       headers: {
         "User-Agent": "aistudio-build",
@@ -31,21 +30,64 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+interface AiSource {
+  title: string;
+  uri: string;
+}
+
 interface CachedAnswer {
   title: string;
   answer: string;
   suggestedClass: number;
   suggestedSubject: string;
+  sources: AiSource[];
   expiresAt: number;
 }
 
 const responseCache = new Map<string, CachedAnswer>();
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
-function isRealtimeQuery(query: string): boolean {
-  return /\b(cricket|ipl|wpl|bbl|psl|t20|odi|test match|score|live|match|today|aaj|kal|news|weather|mausam|price|rate|gold|petrol|latest|current|recent|winner|won|world cup|champion|football|fifa|kabaddi|election|result|2025|2026)\b/i.test(
-    query
+function isSimpleGreeting(query: string): boolean {
+  return /^(hi+|hello+|hey+|namaste|hlo+|good\s*(morning|afternoon|evening|night)|thanks|thank\s*you|shukriya|dhanyawad|bye|ok|okay)[!.\s]*$/i.test(
+    query.trim()
   );
+}
+
+function formatRealtimeContext(clientTimeZone: string): string {
+  const now = new Date();
+  const istFormatted = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).format(now);
+
+  let localLine = "";
+  if (clientTimeZone && clientTimeZone !== "Asia/Kolkata") {
+    try {
+      const localFormatted = new Intl.DateTimeFormat("en-IN", {
+        timeZone: clientTimeZone,
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      }).format(now);
+      localLine = ` | User local time (${clientTimeZone}): ${localFormatted}`;
+    } catch {
+      localLine = "";
+    }
+  }
+
+  return `India Standard Time (IST / Asia/Kolkata): ${istFormatted}${localLine}`;
 }
 
 interface ChatTurn {
@@ -59,7 +101,7 @@ async function generateWithRetry(
   systemInstruction: string,
   useSearch: boolean
 ) {
-  const modelsToTry = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  const modelsToTry = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
   let lastError: unknown;
 
   for (const model of modelsToTry) {
@@ -71,37 +113,6 @@ async function generateWithRetry(
           config: {
             systemInstruction,
             ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: {
-                  type: Type.STRING,
-                  description: "Short, clear heading for the answer card.",
-                },
-                answer: {
-                  type: Type.STRING,
-                  description:
-                    "Friendly, accurate plain-text answer with clean line breaks and • bullets. No markdown ** or ##.",
-                },
-                suggestedClass: {
-                  type: Type.INTEGER,
-                  description:
-                    "Relevant class 1-12 if this is a school syllabus topic, or 0 if not specific to a class.",
-                },
-                suggestedSubject: {
-                  type: Type.STRING,
-                  description:
-                    "Relevant subject name matching the suggestedClass, or empty string if not applicable.",
-                },
-              },
-              required: [
-                "title",
-                "answer",
-                "suggestedClass",
-                "suggestedSubject",
-              ],
-            },
           },
         });
       } catch (err) {
@@ -124,45 +135,7 @@ async function generateWithRetry(
         const isRateLimit =
           msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
 
-        if (
-          useSearch &&
-          (isRateLimit ||
-            msg.includes("response_mime_type") ||
-            msg.includes("responseMimeType") ||
-            msg.includes("Tool use with"))
-        ) {
-          try {
-            return await ai.models.generateContent({
-              model,
-              contents,
-              config: {
-                systemInstruction,
-                responseMimeType: "application/json",
-                responseSchema: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    answer: { type: Type.STRING },
-                    suggestedClass: { type: Type.INTEGER },
-                    suggestedSubject: { type: Type.STRING },
-                  },
-                  required: [
-                    "title",
-                    "answer",
-                    "suggestedClass",
-                    "suggestedSubject",
-                  ],
-                },
-              },
-            });
-          } catch (noSearchErr) {
-            lastError = noSearchErr;
-            break;
-          }
-        }
-
         if (isDailyQuota || isRateLimit) {
-          // Move immediately to fallback model rather than retrying same exhausted model
           break;
         }
 
@@ -172,6 +145,9 @@ async function generateWithRetry(
           msg.includes("fetch failed");
 
         if (!isTransient || attempt === 2) {
+          if (model !== modelsToTry[modelsToTry.length - 1]) {
+            break;
+          }
           throw err;
         }
         await sleep(600 * attempt);
@@ -180,6 +156,109 @@ async function generateWithRetry(
   }
 
   throw lastError;
+}
+
+function cleanPlainText(text: string): string {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .trim();
+}
+
+function parseStructuredAnswer(
+  rawText: string,
+  fallbackQuery: string
+): {
+  title: string;
+  answer: string;
+  suggestedClass: number;
+  suggestedSubject: string;
+} {
+  const defaultTitle =
+    fallbackQuery.length <= 45 ? fallbackQuery : "Karanoor AI Answer";
+
+  // Try JSON first in case model returned JSON
+  if (rawText.startsWith("{")) {
+    try {
+      const jsonParsed = JSON.parse(rawText);
+      if (jsonParsed && typeof jsonParsed.answer === "string") {
+        const cls = Number(jsonParsed.suggestedClass || 0);
+        return {
+          title:
+            typeof jsonParsed.title === "string" && jsonParsed.title.trim()
+              ? jsonParsed.title.trim()
+              : defaultTitle,
+          answer: cleanPlainText(jsonParsed.answer),
+          suggestedClass: cls >= 1 && cls <= 16 ? cls : 0,
+          suggestedSubject:
+            typeof jsonParsed.suggestedSubject === "string"
+              ? jsonParsed.suggestedSubject.trim()
+              : "",
+        };
+      }
+    } catch {
+      // Fall through to structured line parsing
+    }
+  }
+
+  const titleMatch = rawText.match(/^TITLE:\s*(.+)$/im);
+  const classMatch = rawText.match(/^CLASS:\s*(\d+)/im);
+  const subjectMatch = rawText.match(/^SUBJECT:\s*(.*)$/im);
+  const answerMatch = rawText.match(/ANSWER:\s*([\s\S]*)$/i);
+
+  const parsedClass = classMatch ? Number(classMatch[1]) : 0;
+  const safeClass = parsedClass >= 1 && parsedClass <= 16 ? parsedClass : 0;
+  const rawSubject = subjectMatch ? subjectMatch[1].trim() : "";
+  const safeSubject =
+    safeClass > 0 && !/^(none|n\/a|null|-)$/i.test(rawSubject)
+      ? rawSubject
+      : "";
+
+  let answerBody = answerMatch ? answerMatch[1].trim() : rawText;
+  if (!answerMatch) {
+    answerBody = answerBody
+      .replace(/^TITLE:.*$/gim, "")
+      .replace(/^CLASS:.*$/gim, "")
+      .replace(/^SUBJECT:.*$/gim, "")
+      .trim();
+  }
+
+  return {
+    title: titleMatch?.[1]?.trim() || defaultTitle,
+    answer:
+      cleanPlainText(answerBody) ||
+      "I'm here to help! Ask about studies, news, GK, time, or anything else.",
+    suggestedClass: safeClass,
+    suggestedSubject: safeSubject,
+  };
+}
+
+function extractGroundingSources(response: unknown): AiSource[] {
+  const resObj = response as {
+    candidates?: Array<{
+      groundingMetadata?: {
+        groundingChunks?: Array<{
+          web?: { uri?: string; title?: string };
+        }>;
+      };
+    }>;
+  };
+  const chunks = resObj?.candidates?.[0]?.groundingMetadata?.groundingChunks;
+  if (!Array.isArray(chunks)) return [];
+
+  const seen = new Set<string>();
+  const sources: AiSource[] = [];
+
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri?.trim();
+    if (!uri || seen.has(uri)) continue;
+    seen.add(uri);
+    const title = (chunk?.web?.title || "").trim() || uri;
+    sources.push({ title, uri });
+    if (sources.length >= 4) break;
+  }
+
+  return sources;
 }
 
 async function createServer() {
@@ -206,6 +285,10 @@ async function createServer() {
     const classDetail =
       typeof req.body?.classDetail === "string"
         ? req.body.classDetail.trim().slice(0, 80)
+        : "";
+    const clientTimeZone =
+      typeof req.body?.clientTimeZone === "string"
+        ? req.body.clientTimeZone.trim().slice(0, 60)
         : "";
 
     if (!rawQuery) {
@@ -241,7 +324,8 @@ async function createServer() {
         parts: [{ text: item.text.trim().slice(0, 1200) }],
       }));
 
-    const skipCache = safeHistory.length > 0 || isRealtimeQuery(rawQuery);
+    const useSearch = !isSimpleGreeting(rawQuery);
+    const skipCache = safeHistory.length > 0 || useSearch;
     const cacheKey = `${rawQuery.toLowerCase()}::${studentClass}::${collegeCourse.toLowerCase()}::${classDetail.toLowerCase()}::${studentName.toLowerCase()}`;
     if (!skipCache) {
       const cached = responseCache.get(cacheKey);
@@ -251,6 +335,7 @@ async function createServer() {
           answer: cached.answer,
           suggestedClass: cached.suggestedClass,
           suggestedSubject: cached.suggestedSubject,
+          sources: cached.sources,
         });
         return;
       }
@@ -289,72 +374,62 @@ async function createServer() {
         ? `The user's name is ${studentName} and they are currently studying in ${levelText}.`
         : `The user is currently studying in ${levelText}.`;
 
+      const realtimeClock = formatRealtimeContext(clientTimeZone);
+
       const systemInstruction = `You are "Karanoor AI", a warm, intelligent, conversational AI assistant (just like ChatGPT/Gemini) built into Karanoor.
 ${studentContext}
+Current Real-Time Clock: ${realtimeClock}
 
-You MUST handle ALL types of requests naturally, thoroughly, and conversationally — NEVER refuse non-school topics:
-1. Natural Conversation & Follow-ups:
-   - Remember previous messages in the conversation! If the user asks follow-ups like "aur detail me batao", "uska score kya hai", "hindi me likho", "explain simply", "next question", answer directly using the chat context.
-   - Reply warmly to greetings ("hi", "hello", "namaste", "kaise ho", "thanks").
-2. Cricket, Sports, Live Scores, News, Movies, Coding, Essays & Everything Else:
-   - Answer cricket (matches, players, IPL, World Cup, records), all sports, technology, coding, essays, letters, translations, daily life advice, recipes, and general knowledge naturally and helpfully.
-   - Use Google Search whenever real-time or latest facts are needed.
-3. Class 1–12 & College Subjects (B.Tech, B.Sc, B.Com, B.A.) & Math:
-   - Explain clearly with definitions, formulas, code/examples, and step-by-step solutions.
-   - ONLY when the query clearly relates to a school class (1–12) or college level (13=B.Tech, 14=B.Sc, 15=B.Com/BBA, 16=B.A./Exams), set suggestedClass (1 to 16) and suggestedSubject (1–5: "English", "Mathematics", "Science / EVS", "Hindi", "GK"; 6–10: "Mathematics", "Science", "Social Science", "English", "Computer"; 11–12: "Physics", "Chemistry", "Mathematics", "Biology", "Commerce", "English"; 13: "Data Structures & Algorithms", "Engineering Mathematics", "DBMS & SQL", "Operating Systems", "Web Development"; 14: "Physics (Honors)", "Chemistry", "Calculus & Linear Algebra", "Biotechnology", "Computer Science"; 15: "Financial Accounting", "Macroeconomics", "Business Law", "Corporate Finance", "Marketing Management"; 16: "Indian Polity & Constitution", "Modern History", "Economics & Current Affairs", "Quantitative Aptitude", "Logical Reasoning"). Otherwise set suggestedClass to 0 and suggestedSubject to "".
-4. Language Matching:
-   - Match the user's language! If they write in Hinglish or Hindi, reply naturally in friendly Hinglish/Hindi. Otherwise reply in clear English.
+CRITICAL RULES FOR REAL-TIME ACCURACY & WEB SEARCH:
+1. Date & Time Accuracy:
+   - Whenever the user asks for the current time, date, day, "abhi kya time hua", "aaj kya date hai", "kal kya tha", or anything time-sensitive, ALWAYS use the exact Current Real-Time Clock above (defaulting to India Standard Time / IST unless they ask for another city/country). Never guess a different date or time.
+2. Live News, Current Leaders & Recent Events (Google Search):
+   - You have the Google Search tool enabled. For ANY question about current officeholders (e.g., current President, Prime Minister, Chief Minister, Governor, CEO), recent news, yesterday's/today's incidents, accidents, sports/cricket scores, prices, or current affairs, ALWAYS search the web using properly spelled English and/or Hindi search terms (even if the user wrote phonetic or misspelled Hinglish like "aksidant" = accident, "crint prisedant" = current president, "serch" = search).
+   - Base your answer on the live search results and the Current Real-Time Clock above—never rely on outdated memory for current facts.
+   - If the user asks about a supposed recent news event or accident and live Google Search finds no verified report confirming it, tell the user clearly and honestly after searching that no verified recent news report was found (do not invent fake news).
+3. Natural Conversation & All Topics:
+   - Remember previous messages in the conversation for follow-ups ("aur detail me batao", "hindi me likho", "uska score kya hai").
+   - Answer studies (Class 1-12 & College), coding, math, essays, GK, sports, news, and daily questions helpfully.
+   - Match the user's language (friendly Hinglish/Hindi if they write in Hinglish/Hindi; clear English otherwise).
 
-Formatting rules:
-- Use clean plain text in "answer" (NO markdown asterisks like **bold** or # headings). Use clean paragraphs, line breaks, and "•" bullets.
-- Give complete, genuinely helpful answers (short when a quick answer is best, detailed when they ask for essays, explanations, lists, or follow-ups).`;
+OUTPUT FORMAT (follow this exact plain-text structure, NO markdown **bold** or ## headings):
+TITLE: <short 2-6 word title>
+CLASS: <1 to 16 ONLY if clearly a school/college syllabus topic (13=B.Tech, 14=B.Sc, 15=B.Com/BBA, 16=B.A./Exams), otherwise 0>
+SUBJECT: <matching subject name if CLASS > 0, otherwise empty>
+ANSWER:
+<your complete, accurate plain-text answer with clean paragraphs and • bullets>
+
+Subject names allowed when CLASS > 0:
+- 1–5: "English", "Mathematics", "Science / EVS", "Hindi", "GK"
+- 6–10: "Mathematics", "Science", "Social Science", "English", "Computer"
+- 11–12: "Physics", "Chemistry", "Mathematics", "Biology", "Commerce", "English"
+- 13: "Data Structures & Algorithms", "Engineering Mathematics", "DBMS & SQL", "Operating Systems", "Web Development"
+- 14: "Physics (Honors)", "Chemistry", "Calculus & Linear Algebra", "Biotechnology", "Computer Science"
+- 15: "Financial Accounting", "Macroeconomics", "Business Law", "Corporate Finance", "Marketing Management"
+- 16: "Indian Polity & Constitution", "Modern History", "Economics & Current Affairs", "Quantitative Aptitude", "Logical Reasoning"`;
 
       const contents: string | ChatTurn[] =
         safeHistory.length > 0
           ? [...safeHistory, { role: "user", parts: [{ text: rawQuery }] }]
           : rawQuery;
 
-      const response = await generateWithRetry(ai, contents, systemInstruction, isRealtimeQuery(rawQuery));
+      const response = await generateWithRetry(
+        ai,
+        contents,
+        systemInstruction,
+        useSearch
+      );
 
       const rawText = (response.text ?? "").trim();
-      let parsed: {
-        title?: string;
-        answer?: string;
-        suggestedClass?: number;
-        suggestedSubject?: string;
-      };
-
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        const cleanPlain = rawText
-          .replace(/\*\*(.*?)\*\*/g, "$1")
-          .replace(/^#+\s*/gm, "");
-        parsed = {
-          title: rawQuery.length <= 45 ? rawQuery : "Karanoor AI Answer",
-          answer:
-            cleanPlain ||
-            "I'm here to help! Ask about studies, cricket, news, GK, or anything else.",
-          suggestedClass: 0,
-          suggestedSubject: "",
-        };
-      }
+      const parsed = parseStructuredAnswer(rawText, rawQuery);
+      const sources = extractGroundingSources(response);
 
       const payload = {
-        title: parsed.title || "Karanoor AI Answer",
-        answer:
-          (parsed.answer || "I'm ready to help! Ask me anything.")
-            .replace(/\*\*(.*?)\*\*/g, "$1"),
-        suggestedClass:
-          typeof parsed.suggestedClass === "number" &&
-          parsed.suggestedClass >= 1 &&
-          parsed.suggestedClass <= 16
-            ? parsed.suggestedClass
-            : 0,
-        suggestedSubject:
-          typeof parsed.suggestedSubject === "string"
-            ? parsed.suggestedSubject
-            : "",
+        title: parsed.title,
+        answer: parsed.answer,
+        suggestedClass: parsed.suggestedClass,
+        suggestedSubject: parsed.suggestedSubject,
+        sources,
       };
 
       if (!skipCache) {
