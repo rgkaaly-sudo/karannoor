@@ -41,11 +41,17 @@ import { StudyFocusTimer } from "./components/StudyFocusTimer";
 import { AmbientBackground } from "./components/AmbientBackground";
 import { CollegeToolkit } from "./components/CollegeToolkit";
 
+interface AiSource {
+  title: string;
+  uri: string;
+}
+
 interface AiResult {
   title: string;
   answer: string;
   suggestedClass: number;
   suggestedSubject: string;
+  sources?: AiSource[];
 }
 
 interface AiHistoryItem {
@@ -579,6 +585,8 @@ export default function App() {
     }
 
     try {
+      const clientTimeZone =
+        Intl.DateTimeFormat().resolvedOptions().timeZone || "";
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -588,6 +596,7 @@ export default function App() {
           collegeCourse,
           classDetail,
           studentName,
+          clientTimeZone,
           history: aiHistoryRef.current,
         }),
         signal: controller.signal,
@@ -612,6 +621,7 @@ export default function App() {
         answer: data.answer || "",
         suggestedClass: Number(data.suggestedClass || 0),
         suggestedSubject: data.suggestedSubject || "",
+        sources: Array.isArray(data.sources) ? data.sources : [],
       };
 
       const nextHistory: AiHistoryItem[] = [
@@ -1344,6 +1354,26 @@ export default function App() {
                                   {aiResult.title}
                                 </h4>
                                 <div className="ai-ans-text">{aiTypedText}</div>
+
+                                {aiResult.sources &&
+                                  aiResult.sources.length > 0 && (
+                                    <div className="ai-sources-row">
+                                      <span className="ai-sources-label">
+                                        Web Sources:
+                                      </span>
+                                      {aiResult.sources.map((src) => (
+                                        <a
+                                          key={src.uri}
+                                          href={src.uri}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="ai-source-link"
+                                        >
+                                          {src.title}
+                                        </a>
+                                      ))}
+                                    </div>
+                                  )}
 
                                 <div className="ai-followup-row">
                                   {AI_FOLLOWUPS.map((item) => (
