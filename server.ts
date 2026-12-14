@@ -12,7 +12,10 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim().replace(/^["']|["']$/g, "");
+  const apiKey = process.env.GEMINI_API_KEY?.trim()
+    .replace(/^GEMINI_API_KEY\s*=\s*/i, "")
+    .replace(/^["']|["']$/g, "")
+    .trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured.");
   }
@@ -24,6 +27,69 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function getGroqApiKey(): string {
+  return (process.env.GROQ_API_KEY || "")
+    .trim()
+    .replace(/^GROQ_API_KEY\s*=\s*/i, "")
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
+
+async function askGroqFallback(
+  query: string,
+  history: ChatTurn[],
+  systemInstruction: string
+): Promise<string> {
+  const groqKey = getGroqApiKey();
+  if (!groqKey) {
+    throw new Error("GROQ_API_KEY is not configured.");
+  }
+
+  const messages = [
+    { role: "system", content: systemInstruction },
+    ...history.map((turn) => ({
+      role: turn.role === "model" ? "assistant" : "user",
+      content: turn.parts[0]?.text || "",
+    })),
+    { role: "user", content: query },
+  ];
+
+  const models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+  let lastErr: unknown;
+
+  for (const model of models) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${groqKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.5,
+        max_tokens: 1400,
+      }),
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const text = data?.choices?.[0]?.message?.content?.trim();
+      if (text) return text;
+    }
+
+    const errText = await res.text().catch(() => "");
+    lastErr = new Error(`Groq API error (${res.status}): ${errText.slice(0, 220)}`);
+    if (res.status === 401 || res.status === 403) {
+      throw lastErr;
+    }
+  }
+
+  throw lastErr || new Error("Groq AI request failed.");
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -50,6 +116,28 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
 function isSimpleGreeting(query: string): boolean {
   return /^(hi+|hello+|hey+|namaste|hlo+|good\s*(morning|afternoon|evening|night)|thanks|thank\s*you|shukriya|dhanyawad|bye|ok|okay)[!.\s]*$/i.test(
     query.trim()
+  );
+}
+
+function isTimeOnlyQuery(query: string): boolean {
+  const q = query.trim().toLowerCase();
+  const asksTimeOrDate =
+    /\b(time|clock|baje|samay|waqt|date|tarikh|tareekh|today'?s?\s*date|day\s*today|aaj\s*kya\s*din|aaj\s*ka\s*din)\b/i.test(
+      q
+    );
+  const asksOtherLiveInfo =
+    /\b(news|khabar|match|score|ipl|weather|mausam|president|prisedant|pm|cm|accident|aksidant|price|rate|gold|petrol)\b/i.test(
+      q
+    );
+  return asksTimeOrDate && !asksOtherLiveInfo;
+}
+
+function needsWebSearch(query: string): boolean {
+  if (isSimpleGreeting(query) || isTimeOnlyQuery(query)) {
+    return false;
+  }
+  return /\b(news|khabar|taja|taaza|latest|current|crint|recent|today|aaj|kal|parso|abhi|live|score|cricket|ipl|wpl|bbl|psl|t20|odi|test|match|world\s*cup|winner|won|champion|football|fifa|kabaddi|weather|mausam|rain|temperature|price|rate|gold|silver|petrol|diesel|stock|share|election|result|president|prisedant|rashtrapati|prime\s*minister|pradhan\s*mantri|chief\s*minister|mukhyamantri|pm|cm|governor|ceo|minister|accident|aksidant|incident|hadse|hadsa|death|died|married|arrest|viral|update|search|serch|who\s+is|kaun\s+hai|kon\s+hai|kya\s+hua|hua\s+tha|2025|2026|2027)\b/i.test(
+    query
   );
 }
 
@@ -100,14 +188,15 @@ async function generateWithRetry(
   contents: string | ChatTurn[],
   systemInstruction: string,
   useSearch: boolean
-) {
+): Promise<{ response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>; usedLiveSearch: boolean }> {
   const modelsToTry = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
   let lastError: unknown;
+  let sawRateLimitWithSearch = false;
 
   for (const model of modelsToTry) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        return await ai.models.generateContent({
+        const response = await ai.models.generateContent({
           model,
           contents,
           config: {
@@ -115,6 +204,7 @@ async function generateWithRetry(
             ...(useSearch ? { tools: [{ googleSearch: {} }] } : {}),
           },
         });
+        return { response, usedLiveSearch: useSearch };
       } catch (err) {
         lastError = err;
         const msg = err instanceof Error ? err.message : String(err);
@@ -135,7 +225,17 @@ async function generateWithRetry(
         const isRateLimit =
           msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
 
-        if (isDailyQuota || isRateLimit) {
+        if (isDailyQuota) {
+          if (useSearch) sawRateLimitWithSearch = true;
+          break;
+        }
+
+        if (isRateLimit) {
+          if (useSearch) sawRateLimitWithSearch = true;
+          if (attempt === 1) {
+            await sleep(700);
+            continue;
+          }
           break;
         }
 
@@ -151,6 +251,22 @@ async function generateWithRetry(
           throw err;
         }
         await sleep(600 * attempt);
+      }
+    }
+  }
+
+  // If Google Search grounding itself exhausted free-tier quota, retry standard Gemini generation
+  if (useSearch && sawRateLimitWithSearch) {
+    for (const model of ["gemini-3.5-flash-lite", "gemini-4-hydrogen"]) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config: { systemInstruction },
+        });
+        return { response, usedLiveSearch: false };
+      } catch (fallbackErr) {
+        lastError = fallbackErr;
       }
     }
   }
@@ -324,8 +440,9 @@ async function createServer() {
         parts: [{ text: item.text.trim().slice(0, 1200) }],
       }));
 
-    const useSearch = !isSimpleGreeting(rawQuery);
-    const skipCache = safeHistory.length > 0 || useSearch;
+    const useSearch = needsWebSearch(rawQuery);
+    const skipCache =
+      safeHistory.length > 0 || useSearch || isTimeOnlyQuery(rawQuery);
     const cacheKey = `${rawQuery.toLowerCase()}::${studentClass}::${collegeCourse.toLowerCase()}::${classDetail.toLowerCase()}::${studentName.toLowerCase()}`;
     if (!skipCache) {
       const cached = responseCache.get(cacheKey);
@@ -342,8 +459,6 @@ async function createServer() {
     }
 
     try {
-      const ai = getGeminiClient();
-
       const baseLevelText =
         studentClass === 13
           ? "College (B.Tech / Engineering)"
@@ -413,20 +528,62 @@ Subject names allowed when CLASS > 0:
           ? [...safeHistory, { role: "user", parts: [{ text: rawQuery }] }]
           : rawQuery;
 
-      const response = await generateWithRetry(
-        ai,
-        contents,
-        systemInstruction,
-        useSearch
-      );
+      let rawText = "";
+      let sources: AiSource[] = [];
+      let usedLiveSearch = false;
 
-      const rawText = (response.text ?? "").trim();
+      const hasGeminiKey = Boolean(
+        process.env.GEMINI_API_KEY?.trim()
+          .replace(/^GEMINI_API_KEY\s*=\s*/i, "")
+          .replace(/^["']|["']$/g, "")
+          .trim()
+      );
+      const hasGroqKey = Boolean(getGroqApiKey());
+
+      if (hasGeminiKey) {
+        try {
+          const ai = getGeminiClient();
+          const { response, usedLiveSearch: liveSearchOk } =
+            await generateWithRetry(ai, contents, systemInstruction, useSearch);
+          rawText = (response.text ?? "").trim();
+          sources = extractGroundingSources(response);
+          usedLiveSearch = liveSearchOk;
+        } catch (geminiErr) {
+          const gMsg =
+            geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
+          const canFallbackToGroq =
+            hasGroqKey &&
+            (gMsg.includes("429") ||
+              gMsg.includes("RESOURCE_EXHAUSTED") ||
+              gMsg.includes("503") ||
+              gMsg.includes("UNAVAILABLE"));
+          if (!canFallbackToGroq) {
+            throw geminiErr;
+          }
+          console.warn("Gemini quota/availability fallback -> Groq:", gMsg.slice(0, 180));
+          rawText = await askGroqFallback(
+            rawQuery,
+            safeHistory,
+            systemInstruction
+          );
+          usedLiveSearch = false;
+        }
+      } else if (hasGroqKey) {
+        rawText = await askGroqFallback(rawQuery, safeHistory, systemInstruction);
+        usedLiveSearch = false;
+      } else {
+        throw new Error("GEMINI_API_KEY is not configured.");
+      }
+
       const parsed = parseStructuredAnswer(rawText, rawQuery);
-      const sources = extractGroundingSources(response);
+      const answerWithNote =
+        useSearch && !usedLiveSearch
+          ? `${parsed.answer}\n\n(Note: Live web search quota is temporarily full, so this reply uses general knowledge and the real-time clock without live web results.)`
+          : parsed.answer;
 
       const payload = {
         title: parsed.title,
-        answer: parsed.answer,
+        answer: answerWithNote,
         suggestedClass: parsed.suggestedClass,
         suggestedSubject: parsed.suggestedSubject,
         sources,
@@ -458,15 +615,16 @@ Subject names allowed when CLASS > 0:
       if (isAuthError) {
         res.status(401).json({
           error:
-            "AI service key is missing, restricted, or invalid. Please check your key in the Settings > Secrets panel.",
+            "AI service key is missing, restricted, or invalid. Please check GEMINI_API_KEY in Settings > Secrets or your hosting Environment variables.",
         });
         return;
       }
 
       if (isRateLimit) {
+        const retryMatch = message.match(/retry in\s+([\d.]+s)/i);
+        const retryHint = retryMatch ? ` Retry in ${retryMatch[1]}.` : "";
         res.status(429).json({
-          error:
-            "Free-tier AI quota limit reached. Please wait a bit or select a billing-enabled API key in the Settings > Secrets panel.",
+          error: `Free-tier AI quota limit reached.${retryHint} Wait a moment, use a billing-enabled Gemini key, or add a free GROQ_API_KEY in Environment variables.`,
         });
         return;
       }
